@@ -318,7 +318,10 @@ async function stopSession(guild, channel, reason) {
 // Posts a session's recap (+ squirrel-o-meter) to #recaps and its transcript to #logs.
 // channel = where a command was used (fallback + short "done" note); null when started from Note Tiger.
 // updated = true when reposting, so people can tell it's the new version.
-async function publishSession(guild, channel, dir, meta, recap, { updated = false } = {}) {
+// only: 'recap' or 'transcript' to post just one of them (reposting); otherwise both.
+async function publishSession(guild, channel, dir, meta, recap, { updated = false, only = null } = {}) {
+  const wantTranscript = only !== 'recap', wantRecap = only !== 'transcript';
+  if (only === 'recap' && !recap) throw new Error('This session has no recap yet. Write one first.');
   const lines = sessionLines(dir);
   const tag = updated ? '🔁 **Updated**\n' : '';
   // Publish to the player website first, so the Discord posts can link to it.
@@ -345,7 +348,7 @@ async function publishSession(guild, channel, dir, meta, recap, { updated = fals
   if (!home) throw new Error('I can\'t find a text channel I\'m allowed to post in on that server.');
 
   let logPosted = null;
-  if (logChannel) {
+  if (!wantTranscript) { /* recap only */ } else if (logChannel) {
     try {
       const st = sessionStats(dir);
       await sendWithFiles(logChannel,
@@ -363,9 +366,10 @@ async function publishSession(guild, channel, dir, meta, recap, { updated = fals
   }
 
   let recapPosted = null;
-  if (recap) {
+  if (recap && wantRecap) {
     const pointer = logPosted ? `\n\n*Full transcript in <#${logPosted.id}>.*` : '';
-    const allFiles = logPosted ? [] : attachments();
+    // Recap only: no transcript files attached either.
+    const allFiles = logPosted || !wantTranscript ? [] : attachments();
     const recapFiles = allFiles.slice(0, 1);
     const meter = statsText(sessionStats(dir));
     const tracker = campaignSummary(dir);
@@ -382,7 +386,7 @@ async function publishSession(guild, channel, dir, meta, recap, { updated = fals
     if (!recapPosted) { await sendLong(home, text, recapFiles); recapPosted = home; }
     for (const f of allFiles.slice(1)) await recapPosted.send({ content: f.partLabel, files: [f] });
     if (!logPosted && allFiles.length) logPosted = recapPosted;
-  } else if (!logPosted) {
+  } else if (!logPosted && wantTranscript) {
     await sendWithFiles(home, `${tag}📜 Transcript: ${meta.title}`, attachments());
     logPosted = home;
   }
@@ -427,12 +431,13 @@ function firstWritableChannel(guild) {
 }
 
 // Re-posts a saved session with its current recap and transcript (after "Rewrite recap", for example).
-async function repostSession(guild, sessionDirPath, channel = null) {
+// only: 'recap' (just the recap), 'transcript' (just the transcript), or null for both.
+async function repostSession(guild, sessionDirPath, channel = null, only = null) {
   const meta = readJSON(path.join(sessionDirPath, 'meta.json'), {});
   const recapFile = path.join(sessionDirPath, 'recap.md');
   let recap = fs.existsSync(recapFile) ? fs.readFileSync(recapFile, 'utf8') : null;
-  if (!recap) recap = await recapSession(sessionDirPath);
-  return publishSession(guild, channel, sessionDirPath, meta, recap, { updated: true });
+  if (!recap && only !== 'transcript') recap = await recapSession(sessionDirPath);
+  return publishSession(guild, channel, sessionDirPath, meta, recap, { updated: true, only });
 }
 
 // The conversation as color-coded blocks: one pastel color per person, grouped by who's talking.
@@ -543,8 +548,10 @@ const commands = [
       .addChoices({ name: 'on (don\'t record me)', value: 'on' }, { name: 'off (record me)', value: 'off' })),
   new SlashCommandBuilder().setName('recap').setDescription('Re-post a past session recap')
     .addIntegerOption((o) => o.setName('sessions_ago').setDescription('1 = latest (default), 2 = the one before…').setMinValue(1)),
-  new SlashCommandBuilder().setName('repost').setDescription('Post a session\'s recap and transcript again, updated')
-    .addIntegerOption((o) => o.setName('sessions_ago').setDescription('1 = latest (default), 2 = the one before…').setMinValue(1)),
+  new SlashCommandBuilder().setName('repost').setDescription('Post a session\'s recap and/or transcript again, updated')
+    .addIntegerOption((o) => o.setName('sessions_ago').setDescription('1 = latest (default), 2 = the one before…').setMinValue(1))
+    .addStringOption((o) => o.setName('what').setDescription('What to post (default: both)')
+      .addChoices({ name: 'Recap and transcript', value: 'both' }, { name: 'Just the recap', value: 'recap' }, { name: 'Just the transcript', value: 'transcript' })),
   new SlashCommandBuilder().setName('game').setDescription('Look things up in your rulebooks')
     .addSubcommand((s) => s.setName('ask').setDescription('Ask the rulebooks: get the book, page and a quick description')
       .addStringOption((o) => o.setName('question').setDescription('e.g. "How does Edge work?" or "Ares Predator"').setRequired(true)))
@@ -1060,8 +1067,9 @@ client.on('interactionCreate', async (interaction) => {
       const n = interaction.options.getInteger('sessions_ago') ?? 1;
       const s = sessions[sessions.length - n];
       if (!s) return interaction.reply({ content: 'No finished session found that far back.', flags: MessageFlags.Ephemeral });
-      await interaction.reply(`🔁 Reposting **${s.title}** (${s.date})…`);
-      await repostSession(guild, s.dir, interaction.channel);
+      const what = interaction.options.getString('what') || 'both';
+      await interaction.reply(`🔁 Reposting ${what === 'recap' ? 'the recap of ' : what === 'transcript' ? 'the transcript of ' : ''}**${s.title}** (${s.date})…`);
+      await repostSession(guild, s.dir, interaction.channel, what === 'both' ? null : what);
       return;
     }
 
@@ -1211,7 +1219,7 @@ process.on('message', async (msg) => {
       if (!guild) throw new Error('The bot isn\'t in that server.');
       const dir = sessionDir(msg.gid, msg.sessionId);
       if (live.get(msg.gid)?.dir === dir) throw new Error('That session is still recording.');
-      const result = await repostSession(guild, dir);
+      const result = await repostSession(guild, dir, null, ['recap', 'transcript'].includes(msg.only) ? msg.only : null);
       process.send({ type: 'reply', id: msg.id, ok: true, result });
     } catch (err) {
       console.error('[repost]', err.message);

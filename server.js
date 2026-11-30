@@ -327,10 +327,10 @@ startWeb({
     if (liveSessionId(gid) === id) throw new Error('Stop the recording before deleting it.');
     fs.rmSync(dir, { recursive: true, force: true });
   },
-  async repostSession(gid, id) {
+  async repostSession(gid, id, only = null) {
     sessionDir(safeGid(gid), id); // validates
     if (liveSessionId(gid) === id) throw new Error('That session is still recording.');
-    return askBot({ type: 'repost', gid, sessionId: id });
+    return askBot({ type: 'repost', gid, sessionId: id, only });
   },
   campaign(gid) {
     const c = buildCampaign(safeGid(gid));

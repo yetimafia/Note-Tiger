@@ -1476,7 +1476,14 @@ async function openSession(id, view = 'recap') {
       ${s.timeline ? `<button class="btn ${view === 'timeline' ? '' : 'ghost'}" data-v="timeline">Timeline</button>` : ''}
       <span style="flex:1"></span>
       <button class="btn ghost" id="dlBtn" title="Color-coded page that opens in any browser">Download transcript</button>
-      <button class="btn ghost" id="repostBtn" title="Post this session's recap and transcript to Discord again (marked as updated)">Repost to Discord</button>
+      <span class="repost-wrap" style="position:relative">
+        <button class="btn ghost" id="repostBtn" title="Post this session to Discord again (marked as updated)">Repost to Discord ▾</button>
+        <span id="repostMenu" hidden style="position:absolute;right:0;top:110%;z-index:20;display:flex;flex-direction:column;gap:6px;background:var(--panel);border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink);padding:8px;min-width:210px">
+          <button class="btn ghost" data-only="">📜 Recap and transcript</button>
+          <button class="btn ghost" data-only="recap">📝 Just the recap</button>
+          <button class="btn ghost" data-only="transcript">💬 Just the transcript</button>
+        </span>
+      </span>
       <button class="btn ghost" id="webBtn" title="Put this session's recap and transcript on the player website (encrypted with the group password)">🌐 Post to website</button>
       <button class="btn ghost" id="regenBtn" title="Re-checks table talk and writes the recap again">${s.recap ? 'Rewrite recap' : 'Write recap'}</button>
       <button class="btn danger" id="delBtn">Delete</button>
@@ -1514,17 +1521,25 @@ async function openSession(id, view = 'recap') {
     catch (err) { toast(err.message); }
     openSession(id); loadSessions();
   };
-  $('#repostBtn').onclick = async (e) => {
+  $('#repostBtn').onclick = (e) => {
+    e.stopPropagation();
     if (!status?.online) { toast('Start the bot first: it has to be online in Discord to post.'); return; }
-    if (!confirm(`Post "${s.title}" to Discord again with its current recap and transcript?`)) return;
-    e.target.disabled = true; e.target.textContent = 'Posting…';
+    $('#repostMenu').hidden = !$('#repostMenu').hidden;
+  };
+  if (!window.repostCloser) { window.repostCloser = true; document.addEventListener('click', () => { const m = $('#repostMenu'); if (m) m.hidden = true; }); }
+  $('#repostMenu').querySelectorAll('[data-only]').forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    $('#repostMenu').hidden = true;
+    const only = b.dataset.only || null;
+    const btn = $('#repostBtn');
+    btn.disabled = true; btn.textContent = 'Posting…';
     try {
-      const r = await api(`/api/sessions/${gid}/${encodeURIComponent(id)}/repost`, { method: 'POST', body: {} });
+      const r = await api(`/api/sessions/${gid}/${encodeURIComponent(id)}/repost`, { method: 'POST', body: { only } });
       const where = [r.recap && `recap in #${r.recap}`, r.transcript && `transcript in #${r.transcript}`].filter(Boolean).join(', ');
       toast(`Reposted${where ? `: ${where}` : ''}.${r.tips?.length ? ' ' + r.tips.join(' ') : ''}`);
     } catch (err) { toast(err.message); }
-    e.target.disabled = false; e.target.textContent = 'Repost to Discord';
-  };
+    btn.disabled = false; btn.textContent = 'Repost to Discord ▾';
+  });
   $('#webBtn').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Posting to the website…';
     try {

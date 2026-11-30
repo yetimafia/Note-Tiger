@@ -295,7 +295,7 @@ export function startWeb(ctx, port) {
           return send(res, 200, { recap: await ctx.regenerateRecap(guild, id, { reclassify: body.reclassify !== false }) });
         }
         if (action === 'fix' && req.method === 'POST') return send(res, 200, ctx.fixLines(guild, id, await readBody(req)));
-        if (action === 'repost' && req.method === 'POST') return send(res, 200, await ctx.repostSession(guild, id));
+        if (action === 'repost' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, await ctx.repostSession(guild, id, ['recap', 'transcript'].includes(b?.only) ? b.only : null)); }
         if (action === 'transcript' && req.method === 'GET') {
           const s = ctx.readSession(guild, id);
           const asText = url.searchParams.get('format') === 'txt';
