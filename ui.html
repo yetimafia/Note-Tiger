@@ -848,8 +848,12 @@ function renderHome() {
     banners += `<div class="banner err">The speech model failed to load: ${esc(s.speech.error)}. Check your internet connection, then restart the bot.</div>`;
   }
   if (!s.usingClaude && s.ollama === 'not-running') {
-    banners += `<div class="banner warn"><b>The free local AI isn't running.</b> Recaps need it. If you've installed Ollama, open it from the Start menu. Otherwise:
-      ${s.canInstallLocalAI ? '<button class="btn" style="margin-left:8px" onclick="setupLocalAI(this)">Install free local AI</button>' : 'install Ollama from ollama.com.'}
+    banners += s.ollamaInstalled
+      ? `<div class="banner warn"><b>The free local AI isn't running.</b> Recaps need it (it also starts by itself when a recap is written).
+      <button class="btn" style="margin-left:8px" onclick="startLocalAI(this)">▶ Start the local AI</button>`
+      : `<div class="banner warn"><b>The free local AI isn't running.</b> Recaps need it. If you've installed Ollama, open it from the Start menu. Otherwise:
+      ${s.canInstallLocalAI ? '<button class="btn" style="margin-left:8px" onclick="setupLocalAI(this)">Install free local AI</button>' : 'install Ollama from ollama.com.'}`;
+    banners += `
       <span class="hint" style="display:block;margin-top:6px">Or switch to Claude in <a href="#settings" onclick="showTab('settings')">Settings</a>.</span></div>`;
   } else if (!s.usingClaude && s.ollama === 'missing-model') {
     banners += `<div class="banner warn">Ollama is running but the model <code>${esc(s.ollamaModel)}</code> isn't downloaded yet.
@@ -914,6 +918,12 @@ function fillGuildSelects() {
   }
 }
 
+async function startLocalAI(btn) {
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try { await api('/api/start-local-ai', { method: 'POST', body: {} }); toast('The local AI is running.'); }
+  catch (err) { toast(err.message); btn.disabled = false; btn.textContent = '▶ Start the local AI'; }
+  refreshStatus();
+}
 async function setupLocalAI(btn) {
   btn.disabled = true;
   try { await api('/api/setup-local-ai', { method: 'POST', body: {} }); toast('A setup window opened. It downloads about 6.5 GB, so leave it running.'); }

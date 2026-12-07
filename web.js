@@ -253,6 +253,8 @@ export function startWeb(ctx, port) {
 
       // POST /api/setup-local-ai  (opens a window that installs Ollama + the model)
       if (parts[1] === 'setup-local-ai' && req.method === 'POST') { ctx.setupLocalAI(); return send(res, 200, { ok: true }); }
+      // POST /api/start-local-ai  (opens Ollama when it's installed but closed)
+      if (parts[1] === 'start-local-ai' && req.method === 'POST') { await ctx.startLocalAI(); return send(res, 200, { ok: true }); }
 
       // POST /api/site/publish {all: true} or {gid, id}
       if (parts[1] === 'site' && parts[2] === 'publish' && req.method === 'POST') {

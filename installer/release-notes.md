@@ -1,6 +1,5 @@
-**New in 2.15.4: safer updates**
-- 🛠️ **Fixed:** after an update, Note Tiger could stop with "Note Tiger isn't responding" because Windows was still checking the new files when it started.
-  - The installer now waits a few seconds before starting Note Tiger again.
-  - If Note Tiger still can't start, it tries again every 45 seconds, a few times, instead of giving up.
+**New in 2.16.0: start the local AI from Note Tiger**
+- ▶️ **Start button:** if Ollama is installed but not open, the warning on the Dashboard now has a **Start the local AI** button instead of asking you to install it again.
+- 🧠 **Starts by itself:** when a recap or a question needs the local AI and Ollama is closed, Note Tiger opens it and waits for it (up to 30 seconds), so recaps no longer fail just because Ollama wasn't open.
 
 Your settings, sessions and rulebooks are kept when you update.

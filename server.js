@@ -15,7 +15,7 @@ import { updateStatus, checkForUpdate, installUpdate, startUpdateChecks, CURRENT
 import { gmPrep } from './campaign.js';
 import { sendAlert, testAlert } from './alerts.js';
 import { campaignBook } from './book.js';
-import { recapSession, askArchive, ollamaStatus, refreshOllama, AI_LABEL, getProgress, askAI } from './ai.js';
+import { recapSession, askArchive, ollamaStatus, refreshOllama, AI_LABEL, getProgress, askAI, findOllama, startOllama } from './ai.js';
 import { councilStatus, checkMember, parseMembers, machineOf } from './council.js';
 import { startConnections, connectSettings, newConnectKey, listRuns } from './ext.js';
 import { randomCharacter } from './builder.js';
@@ -258,6 +258,7 @@ startWeb({
       council: councilCache && councilCache.on ? { members: councilCache.members.length, ready: councilCache.ready, labels: councilCache.labels, recap: councilCache.recap } : null,
       speech: bot && botStatus?.speech ? botStatus.speech : { state: 'idle', model: WHISPER_MODEL },
       canInstallLocalAI: process.platform === 'win32',
+      ollamaInstalled: Boolean(findOllama()),
       campaign: CAMPAIGN_NAME,
       inviteUrl: clientId
         ? `https://discord.com/oauth2/authorize?client_id=${clientId}&scope=bot%20applications.commands&permissions=2150665216`
@@ -395,6 +396,7 @@ startWeb({
   transcriptHtml(gid, id) { return transcriptHtml(gid, sessionDir(gid, id)); },
   ask(gid, question) { return askArchive(safeGid(gid), question); },
   logs() { return LOG_LINES; },
+  startLocalAI() { return startOllama(); },
   setupLocalAI() {
     if (process.platform !== 'win32') throw new Error(`Install Ollama from ollama.com, then run: ollama pull ${OLLAMA_MODEL}`);
     const script = path.join(APP_DIR, 'setup-local-ai.bat');

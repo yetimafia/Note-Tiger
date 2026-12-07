@@ -50,7 +50,41 @@ export async function askAI(system, user, maxTokens = 4000, { json = false } = {
   return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
 }
 
-async function askOllama(system, user, maxTokens, json = false) {
+// ---------- starting Ollama when it's installed but closed ----------
+const LOCAL_OLLAMA = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(OLLAMA_URL);
+export function findOllama() {
+  if (process.platform !== 'win32') return null;
+  const roots = [path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Ollama')];
+  for (const r of roots) {
+    const app = path.join(r, 'ollama app.exe'), cli = path.join(r, 'ollama.exe');
+    if (fs.existsSync(app)) return { app, cli: fs.existsSync(cli) ? cli : null };
+    if (fs.existsSync(cli)) return { app: null, cli };
+  }
+  return null;
+}
+let starting = null;
+// Opens Ollama (its tray app, which runs the AI server) and waits until it answers. Only for Ollama on this PC.
+export function startOllama() {
+  if (starting) return starting;
+  starting = (async () => {
+    if (!LOCAL_OLLAMA) throw new Error('Ollama is set to run on another computer. Start it there.');
+    const found = findOllama();
+    if (!found) throw new Error('Ollama isn\'t installed on this computer.');
+    const { spawn } = await import('node:child_process');
+    if (found.app) spawn(found.app, [], { detached: true, stdio: 'ignore' }).unref();
+    else spawn(found.cli, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    console.log('[ai] starting Ollama…');
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 750));
+      try { const r = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) }); if (r.ok) { ollamaCache = { t: 0, value: null }; await checkOllama(); console.log('[ai] Ollama is running'); return true; } } catch { /* not yet */ }
+    }
+    throw new Error('Ollama didn\'t start within 30 seconds. Open it from the Start menu.');
+  })();
+  starting.finally(() => { starting = null; }).catch(() => {});
+  return starting;
+}
+
+async function askOllama(system, user, maxTokens, json = false, retried = false) {
   let res;
   try {
     res = await fetch(`${OLLAMA_URL}/api/chat`, {
@@ -66,6 +100,10 @@ async function askOllama(system, user, maxTokens, json = false) {
       }),
     });
   } catch {
+    // Installed but closed: open it and try once more.
+    if (!retried && LOCAL_OLLAMA && findOllama()) {
+      try { await startOllama(); return askOllama(system, user, maxTokens, json, true); } catch (err) { throw new Error(`Could not reach Ollama: ${err.message}`); }
+    }
     throw new Error('Could not reach Ollama. Is the Ollama app running?');
   }
   if (!res.ok) {
