@@ -37,6 +37,8 @@ static BOOL g_quitting = FALSE;
 static BOOL g_restartRequested = FALSE;
 static BOOL g_restarted = FALSE;
 static DWORD g_crashTimes[3] = {0};
+static int g_retries = 0;          // slow retries after it kept crashing (e.g. files still being updated)
+#define TIMER_RETRY 77
 
 static void openWindow(void) {
   wchar_t win[MAX_PATH];
@@ -209,7 +211,7 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case ID_RESTART:
           if (g_child) { g_restartRequested = TRUE; stopManager(60000); }
-          else { g_restarted = TRUE; startManager(); }
+          else { g_restarted = TRUE; g_retries = 0; KillTimer(h, TIMER_RETRY); startManager(); }
           break;
         case ID_QUIT:
           g_quitting = TRUE;
@@ -246,6 +248,11 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (recent < 3) {
           g_restarted = TRUE;
           startManager();
+        } else if (g_retries < 4) {
+          // Right after an update, files can be briefly locked (Windows Defender scans them): wait and try again.
+          g_retries++;
+          setTip(L"Note Tiger: trying again in a moment…");
+          SetTimer(h, TIMER_RETRY, 45000, NULL);
         } else {
           setTip(L"Note Tiger stopped (error)");
           balloon(L"Note Tiger stopped", L"It keeps crashing. Right-click the tiger icon → Open log file to see why.");
@@ -253,6 +260,18 @@ static LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
       }
       return 0;
     }
+    case WM_TIMER:
+      if (wp == TIMER_RETRY) {
+        KillTimer(h, TIMER_RETRY);
+        if (!g_child && !g_quitting) {
+          for (int i = 0; i < 3; i++) g_crashTimes[i] = 0;
+          g_restarted = TRUE;
+          setTip(L"Note Tiger");
+          startManager();
+        }
+        return 0;
+      }
+      break;
     case WM_DESTROY:
       Shell_NotifyIconW(NIM_DELETE, &g_nid);
       PostQuitMessage(0);

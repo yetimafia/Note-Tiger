@@ -131,6 +131,7 @@ FunctionEnd
 
 Section "-Restart after update"
   ${If} $IsUpdate == 1
+    Sleep 4000 ; let Windows finish checking the new files before starting
     Exec '"$INSTDIR\Note Tiger.exe"'
   ${EndIf}
 SectionEnd
