@@ -375,7 +375,8 @@
   <section id="tab-sessions" hidden>
     <div class="row" style="justify-content:space-between">
       <div><h1>Sessions</h1><p class="sub">Every recorded session, newest first.</p></div>
-      <select id="sessGuild" style="width:auto;min-width:200px"></select>
+      <div class="row" style="gap:8px"><button class="btn ghost" id="recheckBtn" title="Has the AI go through every finished session again and re-mark table talk (squirrels) and fights. Recaps stay as they are; your hand fixes are kept.">🐿️ Re-check all sessions</button>
+      <select id="sessGuild" style="width:auto;min-width:200px"></select></div>
     </div>
     <div class="sessions">
       <div class="card list" id="sessList"></div>
@@ -862,9 +863,10 @@ function renderHome() {
   for (const [key, p] of Object.entries(s.progress || {})) {
     const [gid] = key.split('/');
     const g = s.guilds.find((x) => x.id === gid);
-    banners += `<div class="banner warn">✍️ Writing a recap${g ? ` for ${esc(g.name)}` : ''}: <b>${p.pct}%</b> · ${esc(p.label)}
+    banners += `<div class="banner warn">${p.kind === 'retag' ? '🐿️ Re-checking a session' : '✍️ Writing a recap'}${g ? ` for ${esc(g.name)}` : ''}: <b>${p.pct}%</b> · ${esc(p.label)}
       <div style="height:8px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:8px"><div style="height:100%;width:${Math.max(2, p.pct)}%;background:var(--accent)"></div></div></div>`;
   }
+  if (s.recheck) banners += `<div class="banner warn">🐿️ Re-checking every session: <b>${s.recheck.done} of ${s.recheck.total}</b> done${s.recheck.current ? ` · now ${esc(s.recheck.current)}` : ''}. Leave Note Tiger open; it takes a few minutes per session.</div>`;
   const rec = s.guilds.filter((g) => g.recording);
   for (const g of rec) {
     banners += `<div class="banner err">🔴 Recording <b>${esc(g.recording.title)}</b> in ${esc(g.name)}: ${g.recording.minutes} min, ${g.recording.lines} lines transcribed${g.recording.pending ? `, ${g.recording.pending} in progress` : ''}.</div>`;
@@ -1450,6 +1452,15 @@ $('#libQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#libAs
 
 // ---------- sessions ----------
 $('#sessGuild').addEventListener('change', () => { currentSession = null; loadSessions(); });
+$('#recheckBtn').addEventListener('click', async (e) => {
+  const gid = $('#sessGuild').value;
+  if (!gid) return;
+  if (!confirm('Re-check table talk (squirrels) and fights on every finished session?\n\nThe local AI goes through them one at a time, a few minutes each. Recaps stay as they are, and your hand fixes are kept. Use "Rewrite recap" on a session afterwards if you want its recap redone too.')) return;
+  e.target.disabled = true;
+  try { const r = await api(`/api/recheck/${gid}`, { method: 'POST', body: {} }); toast(`Re-checking ${r.total} sessions. Progress shows at the top.`); refreshStatus(); }
+  catch (err) { toast(err.message); }
+  finally { e.target.disabled = false; }
+});
 async function loadSessions() {
   const gid = $('#sessGuild').value;
   const list = $('#sessList');

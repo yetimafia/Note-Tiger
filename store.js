@@ -321,10 +321,11 @@ export function sessionStats(dir) {
     ms[kind] += counted;
     ms.quiet += gap - counted;
     if (kind === 'game' && combatSet.has(lineKey(l))) combatMs += counted;
-    if (kind === 'squirrel') squirrels[baseName(l.speaker)] = (squirrels[baseName(l.speaker)] || 0) + counted;
-    // Spotlight: how long each player talked during the game (their own speaking time, not the gaps).
+    // Who talked: their own speaking time (not the silence after them, which used to go to whoever spoke last).
+    const talk = Math.min(Number.isFinite(l.d) ? l.d * 1000 : counted, Number.isFinite(l.d) ? 60_000 : counted || 1000, 60_000);
+    if (kind === 'squirrel') squirrels[baseName(l.speaker)] = (squirrels[baseName(l.speaker)] || 0) + talk;
+    // Spotlight: how long each player talked during the game.
     if (kind === 'game') {
-      const talk = Math.min(Number.isFinite(l.d) ? l.d * 1000 : counted, counted || 1000, 60_000);
       if (l.gm) gmTalk += talk;
       else {
         const who = baseName(l.speaker);
@@ -338,7 +339,7 @@ export function sessionStats(dir) {
     .map((p) => ({ ...p, ms: Math.round(p.ms), pct: Math.round((p.ms / playerTalk) * 100) }));
   const total = Object.values(ms).reduce((a, b) => a + b, 0) || 1;
   const pct = (v) => Math.round((v / total) * 100);
-  const top = Object.entries(squirrels).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, t]) => ({ name, ms: t }));
+  const top = Object.entries(squirrels).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, t]) => ({ name, ms: Math.round(t) }));
   return {
     totalMs: total,
     gameMs: ms.game, squirrelMs: ms.squirrel, recapMs: ms.recap, quietMs: ms.quiet,

@@ -15,7 +15,7 @@ import { updateStatus, checkForUpdate, installUpdate, startUpdateChecks, CURRENT
 import { gmPrep } from './campaign.js';
 import { sendAlert, testAlert } from './alerts.js';
 import { campaignBook } from './book.js';
-import { recapSession, askArchive, ollamaStatus, refreshOllama, AI_LABEL, getProgress, askAI, findOllama, startOllama } from './ai.js';
+import { recapSession, retagSession, askArchive, ollamaStatus, refreshOllama, AI_LABEL, getProgress, askAI, findOllama, startOllama } from './ai.js';
 import { councilStatus, checkMember, parseMembers, machineOf } from './council.js';
 import { startConnections, connectSettings, newConnectKey, listRuns } from './ext.js';
 import { randomCharacter } from './builder.js';
@@ -170,6 +170,7 @@ function guildList() {
 }
 
 const recapsRunning = new Map(); // session folder → the recap being written
+let recheckAll = null;            // { gid, done, total, current } while every session is being re-checked
 startWeb({
   councilStatus() { return refreshCouncil(); },
   connectionInfo() {
@@ -269,6 +270,7 @@ startWeb({
       update: updateStatus(),
       version: CURRENT_VERSION,
       progress: this.progress(),
+      recheck: recheckAll,
     };
   },
   // Recaps being written right now (in this window, or by the bot after a session).
@@ -311,6 +313,33 @@ startWeb({
     })();
     recapsRunning.set(dir, job);
     try { return await job; } finally { recapsRunning.delete(dir); }
+  },
+  // Re-checks table talk, fights and GM voices on every finished session of a server, one at a time, in the
+  // background (recaps are left alone). Hand fixes survive.
+  recheckAllSessions(gid) {
+    gid = safeGid(gid);
+    if (recheckAll) throw new Error('Already re-checking sessions.');
+    const live = liveSessionId(gid);
+    const list = listSessions(gid).filter((s) => path.basename(s.dir) !== live);
+    if (!list.length) throw new Error('No finished sessions to check.');
+    recheckAll = { gid, done: 0, total: list.length, current: null, failed: 0 };
+    (async () => {
+      for (const s of list) {
+        recheckAll.current = s.title || path.basename(s.dir);
+        while (recapsRunning.has(s.dir)) await recapsRunning.get(s.dir).catch(() => {});
+        const job = retagSession(s.dir);
+        recapsRunning.set(s.dir, job);
+        try { await job; console.log(`[re-check] ${recheckAll.current} done`); }
+        catch (err) { recheckAll.failed++; console.error(`[re-check] ${recheckAll.current} failed:`, err.message); }
+        finally { recapsRunning.delete(s.dir); }
+        recheckAll.done++;
+      }
+      const { failed } = recheckAll;
+      recheckAll = null;
+      if (siteConfigured()) publishSite({ dirs: list.map((s) => s.dir) }).catch((e) => console.error('[website]', e.message));
+      console.log(`[re-check] all sessions done${failed ? ` (${failed} failed)` : ''}`);
+    })();
+    return { ok: true, total: list.length };
   },
   // Hand fixes from the transcript view: table talk / game, and who the GM was voicing.
   fixLines(gid, id, { keys, offTopic, voice }) {

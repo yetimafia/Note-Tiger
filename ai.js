@@ -24,8 +24,9 @@ const progKey = (dir) => `${path.basename(path.dirname(path.dirname(dir)))}/${pa
 function setProgress(dir, from, to, frac, label) {
   const pct = Math.round(from + (to - from) * Math.max(0, Math.min(1, frac)));
   const prev = progress.get(progKey(dir));
-  progress.set(progKey(dir), { pct, label, startedAt: prev?.startedAt ?? Date.now() });
+  progress.set(progKey(dir), { pct, label, startedAt: prev?.startedAt ?? Date.now(), kind: retagging.has(progKey(dir)) ? 'retag' : 'recap' });
 }
+const retagging = new Set();   // sessions being re-checked (not getting a new recap)
 // While a game is being recorded, the local AI lets go of the graphics card 20 seconds after answering
 // (instead of Ollama's usual 5 minutes), so a quick /rules question doesn't hold the GPU your game is using.
 let gameLive = false;
@@ -160,14 +161,30 @@ async function labelLines(lines, ask, { players, known, onFrac = () => {}, log =
   return { tt, voices };
 }
 
+// 5: lines marked one by one (with the story so far), smoothed; fights don't drop out during rules lookups.
+export const TAG_VERSION = 5;
+
+// Re-checks one finished session's labels (table talk, fights, GM voices) without rewriting its recap.
+// Hand fixes survive (they're kept apart in labels.json and win over the AI).
+export async function retagSession(dir) {
+  retagging.add(progKey(dir));
+  try {
+    await tagLines(dir, { force: true });
+    writeTranscriptFiles(dir);
+  } finally {
+    retagging.delete(progKey(dir));
+    progress.delete(progKey(dir));
+  }
+}
+
 export async function tagLines(dir, { force = false } = {}) {
   const lines = sessionLines(dir);
   const saved = readJSON(path.join(dir, 'labels.json'), {});
-  if (!force && saved.tagVersion === 4 && saved.lineCount === lines.length) {
+  if (!force && saved.tagVersion === TAG_VERSION && saved.lineCount === lines.length) {
     return { offTopic: new Set(saved.offTopic || []), voices: new Map(Object.entries(saved.voices || {})) };
   }
   if (lines.length === 0 || (!SEPARATE_TABLE_TALK && !lines.some((l) => l.gm))) {
-    updateLabels(dir, { tagVersion: 4, lineCount: lines.length, offTopic: [], voices: {}, voiceLineCount: lines.length });
+    updateLabels(dir, { tagVersion: TAG_VERSION, lineCount: lines.length, offTopic: [], voices: {}, voiceLineCount: lines.length });
     return { offTopic: new Set(), voices: new Map() };
   }
   // Names that can't be NPCs: the people at the table and their runners.
@@ -217,7 +234,7 @@ export async function tagLines(dir, { force = false } = {}) {
   for (const [i, v] of found.voices) voices.set(lineKey(lines[i]), v);
   updateLabels(dir, {
     sceneLog, combat,
-    tagVersion: 4, lineCount: lines.length, voiceLineCount: lines.length,
+    tagVersion: TAG_VERSION, lineCount: lines.length, voiceLineCount: lines.length, taggedAt: new Date().toISOString(),
     offTopic: [...offTopic], voices: Object.fromEntries(voices),
   });
   const npcs = [...new Set([...voices.values()].filter((v) => v !== 'GM' && v !== 'Narrator'))];
